@@ -2,7 +2,7 @@
 
 This repository contains no game assets and no generated recompiled game code.
 The self-written host, Android project, web trial tools and documentation are
-provided as a personal reference unless a separate license is added.
+licensed under the MIT License in `LICENSE`.
 
 ## pcrecomp
 
