@@ -137,3 +137,18 @@
 - v0.4：HLE 虚拟点击按下后保持 **200 ms** 再松开；音量键在 `dispatchKeyEvent`
   中先于 SDLActivity 拦截；右键/音量下/返回键先归中再右键；用户确认右键可用。
   Android 版实现细节见 [ANDROID.md](ANDROID.md)。
+
+## 无资源 Android APK（v0.5）
+
+- 参考公开的 `dorakyuraduang/whitealbum2-Android` 的公开边界：其 README 说明
+  公开仓库不包含原游戏 EXE、PAK、生成的游戏函数或初始化数据；发行的是不带
+  游戏资源的 APK，资源由用户自备。白2项目采用 MIT 许可。
+- 本仓库 v0.5 将 APK 中的 598MB 游戏资源全部移除（APK 从 615MB 降到 19MB）。
+  首次启动显示导入界面，用 Android SAF 文件夹选择器让用户选中原版游戏目录，
+  查找并复制 24 个必需文件到应用私有 `files/game` 后开始游戏。
+- 已安装 v0.4 的用户升级时数据目录不动，24 个文件被直接识别；v0.4 带资源
+  APK 仅本地保留，不公开。
+- 参考仓库补充 MIT `LICENSE`、`THIRD_PARTY.md`、公开范围说明和白2项目链接；
+  HLE 补丁和 Android 源码继续遵守“不含游戏资源/生成代码”的边界。
+- 待真机确认：v0.5 的 SAF 导入和 600MB 复制流程尚未在本机手机上完成回归；
+  APK 与源码构建本身已通过。

@@ -3,7 +3,7 @@
 # Usage:
 #   ANDROID_HOME=/path/to/Sdk scripts/android_prepare.sh
 # Optional env:
-#   PC_ROOT, WA1_ROOT, WA1_GAME_DIR, CMAKE_DIR, GRADLE_WRAPPER_DIR
+#   PC_ROOT, WA1_ROOT, CMAKE_DIR, GRADLE_WRAPPER_DIR
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -17,7 +17,6 @@ note() { echo "[prepare] $*"; }
 : "${CMAKE_DIR:=/usr}"
 : "${PC_ROOT:=/root/workspace/pcrecomp}"
 : "${WA1_ROOT:=/root/workspace/wa1-1998}"
-: "${WA1_GAME_DIR:=$WA1_ROOT/game}"
 : "${GRADLE_WRAPPER_DIR:=/root/workspace/android-sdk-linux-arm64/tests}"
 
 [ -d "$ANDROID_HOME" ] || die "ANDROID_HOME does not exist: $ANDROID_HOME"
@@ -69,22 +68,6 @@ if [ ! -x "$ANDROID_DIR/gradlew" ]; then
   [ -f "$GRADLE_WRAPPER_DIR/gradlew.bat" ] && cp -f "$GRADLE_WRAPPER_DIR/gradlew.bat" "$ANDROID_DIR/gradlew.bat"
   [ -d "$GRADLE_WRAPPER_DIR/gradle" ] && cp -r "$GRADLE_WRAPPER_DIR/gradle" "$ANDROID_DIR/"
   chmod +x "$ANDROID_DIR/gradlew"
-fi
-
-if [ -d "$WA1_GAME_DIR" ]; then
-  note "staging game assets from $WA1_GAME_DIR (saves excluded)"
-  mkdir -p "$ANDROID_DIR/app/src/main/assets/game"
-  for f in "$WA1_GAME_DIR"/*; do
-    [ -f "$f" ] || continue
-    base="$(basename "$f")"
-    case "$base" in
-      WAsav*.sav|build-report.json|启动游戏.cmd) continue ;;
-    esac
-    ln -f "$f" "$ANDROID_DIR/app/src/main/assets/game/$base" 2>/dev/null || \
-      cp -f "$f" "$ANDROID_DIR/app/src/main/assets/game/$base"
-  done
-else
-  note "WARNING: WA1_GAME_DIR not found; APK will build but the game assets will be missing: $WA1_GAME_DIR"
 fi
 
 printf 'sdk.dir=%s\ncmake.dir=%s\n' "$ANDROID_HOME" "$CMAKE_DIR" > "$ANDROID_DIR/local.properties"
