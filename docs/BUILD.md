@@ -103,3 +103,10 @@ python3 trial_server.py
 标题界面需要手动点击“继续游戏”并读取存档；“保存游戏”的确认流程和坐标会随游戏 UI 状态变化，`docs/DEV_LOG.md` 有记录。
 
 注意 x11vnc 必须使用 `-noshm`。Xvfb 支持 XDamage；本机最终启用了它（未加 `-noxdamage`）。
+
+## 调试入口与崩溃栈
+
+- `host/main_trace.c` 是带致命信号处理器的 host 入口：`SIGSEGV/SIGBUS/SIGILL/SIGFPE` 时打印 signal、fault address 和 `backtrace_symbols_fd` 调用栈。链接时加 `-rdynamic`；本机用它定位了窗口销毁路径里的坏字符串指针崩溃。
+- 编译 `main_trace.c` 可用与 `main.c` 相同的命令，再链接成 `wa1_host17`（不要同时链接旧的 `obj/main.o`）。
+- `scripts/run_host_trace.sh` 会调用该 host，设置 `HLE_MSGTRACE=1` 记录窗口消息，并把退出码写到 `/tmp/host17_exit.log`。这些路径按本机环境写死，复用前需修改。
+- 该调试入口只用于定位；正常试玩可用 `host/main.c` 的版本。

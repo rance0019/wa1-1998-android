@@ -53,10 +53,21 @@
   - 安装脚本会从 Google 获取 platform、build-tools、NDK sysroot 等，并验证 aapt2/clang/真机构建；本机尚未安装。
 - 另有 Termux 的 Android 开发示例：<https://github.com/azmaveth/termux-android-hello>（aapt2/apksigner/dx，在 Termux 中构建）。
 
+## 工具链安装状态（2026-12-17）
+
+- **JDK**：OpenJDK 17.0.21.1（Ubuntu `openjdk-17-jdk-headless`）。
+- **SDK/NDK**：使用 zhuwanhong/android-sdk-linux-arm64 v1.0.0 的 ARM64 包安装，路径 `/root/workspace/Android/Sdk`。
+  - `build-tools/36.0.0`（ARM64 `aapt2` 等）；
+  - `ndk/27.1.12297006`（ARM64 NDK，clang 18）；
+  - `platforms/android-36` 已由安装器补入。
+- 安装器已通过自检：`aapt2`、`adb`、NDK `clang`、带原生库的最小 APK 构建。
+- 注意：pcrecomp 的 SkiFree Android 配方使用 SDK 34 / NDK 27.2.12479018；本项目以后创建 Android 工程时，需要给每个原生模块钉 `ndkVersion '27.1.12297006'`，否则 AGP 会尝试下载 x86_64 的默认 NDK。
+- 尚未创建 White Album 的 Android 工程，也未构建游戏 APK。
+
 ## 暂未做的决定
 
 - 没有在手机上安装上述任何 App，也没有从 GitHub 下载 APK。
-- 没有安装 Android SDK/NDK；下一步需要先决定“现成容器 App”还是“原生移植”，再投入工具链安装和构建时间。
+- 工具链已安装；下一步需要先决定“现成容器 App”还是“原生移植”，再创建工程、移植 `win32hle` 和构建游戏 APK。
 
 ## 推荐顺序（遵循“优先现成”）
 

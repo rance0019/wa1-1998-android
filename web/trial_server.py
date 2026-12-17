@@ -116,13 +116,10 @@ def _toggle_ff():
             f.seek(guest + FLAG_FAST)
             cur = f.read(1)[0]
             new = 0 if cur else 1
-            # The l10n fast-forward hook also requires its window-active flag.
-            # Set it (and clear the slightly different Ctrl-held state) so a
-            # direct toggle behaves like the menu command in the main story.
-            if new:
-                f.seek(guest + FLAG_ACTIVE); f.write(b"\x01")
-                f.seek(guest + FLAG_NO); f.write(b"\x00")
-                f.seek(guest + FLAG_CTRL); f.write(b"\x00")
+            # The game's own fast-forward menu command (0x9c66) only toggles
+            # FLAG_FAST.  FLAG_ACTIVE/FLAG_NO/FLAG_CTRL are transient input
+            # flags that the game's fast-forward wrapper sets and clears
+            # itself; leaving them pinned corrupted the game state.
             f.seek(guest + FLAG_FAST); f.write(bytes([new]))
     except OSError:
         return {"ok": False, "error": "cannot write game memory"}
