@@ -2,6 +2,7 @@
 
 2026-12-17 完成无资源 Android APK v0.5（versionCode 5）。v0.4 的右键等游戏内
 输入已由用户确认可用；v0.5 在 v0.4 基础上移除全部游戏资源，增加首次启动导入界面。
+用户已确认清空数据后重新导入正常。v0.5 已在 GitHub Releases 发布。
 本仓库不含 APK、游戏资源、SDL2 源码 tarball、重编译生成代码。
 
 ## 产物
@@ -16,6 +17,7 @@
 | APK 大小 | 约 19 MB；不含游戏资源 |
 | APK SHA-256（v0.5） | `c8a3acae582635d63a749db5c30ea780e4ec38e91d5565cf2c15b632c8f13b7f` |
 | 游戏资源 | 不包含；用户首次启动时自备并导入 24 个原版文件（约 600 MB） |
+| 下载 | <https://github.com/rance0019/wa1-1998-android/releases/tag/v0.5> |
 | 签名 | Android debug key（CN=Android Debug）；仅供侧载，不适合上架 |
 
 v0.5 的 APK 不含 `assets/game`，也不带旧存档。首次启动显示导入界面：
@@ -208,8 +210,8 @@ android/app/build/outputs/apk/release/app-release.apk
   早先把问题完全归因于快进残留状态的结论不成立；快进状态修复（只切换
   `FLAG_FAST`）是一个已确认的独立修复。
 - APK 用 debug key 签名；首次导入要复制约 600 MB，耗时取决于存储速度。
-- v0.5 的 SAF 导入界面和 600 MB 复制流程尚未在真机完成回归测试；首次使用
-  请预留存储空间并保持应用在前台。
+- v0.5 的 SAF 导入界面和约 600 MB 复制流程已由用户清空数据后完成真机回归；
+  首次仍建议预留空间并保持应用在前台。
 - 资产和 native 库只做 `arm64-v8a`。
 - HLE 补丁保留 `WA1_VIRT_TEST` 测试钩子（F8=虚拟移动、F9=虚拟右键、
   F10=虚拟左键，仅在该宏定义时参与 Linux 测试 host 编译；Android 不定义）。
