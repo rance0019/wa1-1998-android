@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>White Album 1 (1998) 试玩</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { height:100%; margin:0; overflow:hidden; background:#0b0e14; color:#e8edf5;
+               font-family:-apple-system,"Noto Sans CJK SC",sans-serif; }
+  body { display:flex; flex-direction:column; }
+  header { flex:0 0 auto; padding:6px 10px 3px; }
+  h1 { font-size:15px; margin:0 0 2px; }
+  .sub { color:#8b98aa; font-size:11px; line-height:1.4; }
+  .bar { flex:0 0 auto; display:flex; flex-wrap:wrap; gap:6px; align-items:center;
+         padding:5px 8px; background:#141b25; }
+  button, a.btn { border:1px solid #3b4a60; background:#233043; color:#e8edf5;
+                  border-radius:7px; padding:7px 10px; font-size:13px; text-decoration:none; }
+  button:active { background:#30405a; }
+  #ff.on { background:#7a3a1e; border-color:#d66b39; }
+  #status { color:#9aa7b8; font-size:11px; }
+  #gameWrap { flex:1 1 auto; min-height:0; background:#000; }
+  #vnc { display:block; width:100%; height:100%; border:0; background:#000; cursor:none; }
+  #padWrap { flex:0 0 auto; padding:5px 8px 8px; background:#111821;
+             border-top:1px solid #2a3647; }
+  .padHead { display:flex; align-items:center; justify-content:space-between; gap:10px;
+             font-size:12px; color:#aab6c7; margin-bottom:4px; }
+  #speed { width:100px; }
+  #pad { height:min(24vh, 190px); border:1px dashed #45556c; border-radius:10px;
+         background:radial-gradient(circle at center,#1d2a3a 0,#0f1620 72%);
+         position:relative; touch-action:none; user-select:none; }
+  #pad::before { content:""; position:absolute; inset:0; border-radius:10px; opacity:.22;
+                 background-image:linear-gradient(#ffffff22 1px,transparent 1px),
+                                  linear-gradient(90deg,#ffffff22 1px,transparent 1px);
+                 background-size:24px 24px; }
+  #padLabel { position:absolute; inset:0; display:flex; flex-direction:column;
+              align-items:center; justify-content:center; text-align:center;
+              color:#aab6c7; font-size:13px; pointer-events:none; line-height:1.5; }
+  #padLabel small { color:#738196; font-size:11px; }
+  #player { display:none; }
+  #cursor { position:fixed; left:-100px; top:-100px; width:26px; height:26px;
+            display:none; z-index:99999; pointer-events:none;
+            filter:drop-shadow(0 0 2px #000) drop-shadow(0 0 1px #fff); }
+  #cursor svg { display:block; width:26px; height:26px; }
+  #helpPanel { position:fixed; inset:0; z-index:100000; background:rgba(0,0,0,.72);
+               display:flex; align-items:center; justify-content:center; padding:16px; }
+  #helpPanel[hidden] { display:none; }
+  .helpCard { max-height:82vh; overflow:auto; background:#17202b; border:1px solid #39475b;
+              border-radius:12px; padding:14px 16px; font-size:13px; line-height:1.65;
+              max-width:520px; }
+  .helpCard h2 { font-size:16px; margin:0 0 6px; }
+  .helpCard code { background:#0f1620; padding:1px 4px; border-radius:4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>White Album 1（1998 精汉版）试玩</h1>
+  <div class="sub">虚拟鼠标模式：轻点触摸板=左键，右键在顶部栏；菜单项若只高亮，再点一次。</div>
+</header>
+<div class="bar">
+  <button id="ff" onclick="toggleFF()">快进：关</button>
+  <button id="audioBtn" onclick="toggleAudio()">开启声音</button>
+  <button onclick="mouseCenter()">鼠标归中</button>
+  <button onclick="clickMouse(3)">右键</button>
+  <button onclick="reloadView()">重连画面</button>
+  <button onclick="showHelp()">说明</button>
+  <span id="status"></span>
+</div>
+<div id="gameWrap">
+  <iframe id="vnc" src="/viewer.html" allowfullscreen></iframe>
+</div>
+<div id="padWrap">
+  <div class="padHead">
+    <span>虚拟鼠标 · 触摸板（拖动移动光标）</span>
+    <span>速度 <input id="speed" type="range" min="1" max="5" step="0.5" value="2"></span>
+  </div>
+  <div id="pad">
+    <div id="padLabel">按住并拖动来移动鼠标<br><small>轻点触摸板 = 左键 · 右键在顶部</small></div>
+  </div>
+ </div>
+<div id="cursor"><svg viewBox="0 0 26 26"><path d="M1 1 L1 20 L6 15 L10 24 L14 22 L10 13 L18 13 Z"
+  fill="#ffffff" stroke="#111111" stroke-width="1.6" stroke-linejoin="round"/></svg></div>
+<audio id="player" preload="none"></audio>
+<div id="helpPanel" hidden>
+  <div class="helpCard">
+    <h2>操作说明</h2>
+    <p><b>移动光标：</b>在下方“触摸板”里按住拖动。拖动幅度越小越容易对准细小按钮；可用“速度”调灵敏度。</p>
+    <p><b>点击：</b>轻点触摸板一次就是左键；右键打开游戏菜单请用顶部栏的“右键”按钮。画面是只读的，直接点画面不会触发游戏点击。部分游戏菜单项第一次点击只会高亮，再点一次即可；需要两次确认时连续轻点两次。</p>
+    <p><b>存档/读档：</b>过序章后，用顶部的“右键”打开游戏菜单，选“保存游戏”；要读档，先选“返回标题”，再点“继续游戏”选存档 1。</p>
+    <p><b>快进：</b>这里切换的是原版“白色相簿 → 快进”菜单的同一个游戏开关；遇到剧情选项时请先把快进关掉再选。</p>
+    <p><b>声音：</b>点“开启声音”。如果画面显示“连接已断开”，点“重连画面”。</p>
+    <p>顶部 Win32 菜单栏在当前移植层还没有绘制，试玩版用这些等效按钮代替；正式 APK 时会补回原生菜单。</p>
+    <button onclick="hideHelp()">关闭</button>
+  </div>
+</div>
+<script>
+const ifr = document.getElementById('vnc');
+const cursor = document.getElementById('cursor');
+const statusEl = document.getElementById('status');
+const pad = document.getElementById('pad');
+let ppos = { x: 640, y: 480 };
+let dragId = null, lastX = 0, lastY = 0;
+let tapX = 0, tapY = 0, tapT0 = 0, tapMoved = 0;
+let pendingX = 0, pendingY = 0, moveBusy = false, moveTimer = null;
+let audioOn = false;
+
+function setStatus(t) { statusEl.textContent = t || ''; }
+
+function findCanvas() {
+  try {
+    const d = ifr.contentDocument;
+    if (!d) return null;
+    return d.querySelector('#screen canvas') || d.querySelector('canvas');
+  } catch (e) { return null; }
+}
+
+function placeCursor() {
+  const c = findCanvas();
+  if (!c) { cursor.style.display = 'none'; return; }
+  const ir = ifr.getBoundingClientRect();
+  const cr = c.getBoundingClientRect();
+  if (cr.width < 8 || cr.height < 8) { cursor.style.display = 'none'; return; }
+  const left = ir.left + cr.left;
+  const top = ir.top + cr.top;
+  const nx = Math.min(1279, Math.max(0, ppos.x)) / 1280;
+  const ny = Math.min(959, Math.max(0, ppos.y)) / 960;
+  cursor.style.display = 'block';
+  cursor.style.left = (left + nx * cr.width) + 'px';
+  cursor.style.top = (top + ny * cr.height) + 'px';
+}
+
+async function refreshPointer() {
+  try {
+    const r = await fetch('/pointer', {cache:'no-store'});
+    const j = await r.json();
+    if (j.ok) { ppos.x = j.x; ppos.y = j.y; placeCursor(); }
+  } catch (e) {}
+}
+
+function setFF(on) {
+  const b = document.getElementById('ff');
+  b.textContent = '快进：' + (on ? '开' : '关');
+  b.classList.toggle('on', on);
+}
+
+async function toggleFF() {
+  try {
+    const r = await fetch('/toggle_fast', {cache:'no-store'});
+    const j = await r.json();
+    if (!j.ok) { alert('快进切换失败: ' + j.error); return; }
+    setFF(j.fast);
+  } catch (e) { alert('快进切换失败'); }
+}
+
+async function refreshStatus() {
+  try {
+    const r = await fetch('/status', {cache:'no-store'});
+    const j = await r.json();
+    if (j.ok) setFF(j.fast);
+  } catch (e) {}
+}
+
+async function sendPendingMove() {
+  const dx = Math.trunc(pendingX), dy = Math.trunc(pendingY);
+  if (!dx && !dy) return;
+  pendingX -= dx; pendingY -= dy;
+  moveBusy = true;
+  try {
+    const r = await fetch('/mouse_move?dx=' + dx + '&dy=' + dy, {cache:'no-store'});
+    const j = await r.json();
+    if (j.ok) { ppos.x = j.x; ppos.y = j.y; placeCursor(); }
+  } catch (e) {}
+  moveBusy = false;
+  if (pendingX || pendingY) scheduleMove();
+}
+
+function scheduleMove() {
+  if (moveTimer !== null) return;
+  moveTimer = setTimeout(async () => {
+    moveTimer = null;
+    if (moveBusy) { scheduleMove(); return; }
+    await sendPendingMove();
+  }, 18);
+}
+
+async function flushMoves() {
+  for (let i = 0; i < 100; i++) {
+    if (moveTimer !== null) { clearTimeout(moveTimer); moveTimer = null; }
+    if (moveBusy) {
+      await new Promise(r => setTimeout(r, 5));
+      continue;
+    }
+    if (Math.abs(pendingX) < 1 && Math.abs(pendingY) < 1) {
+      pendingX = 0; pendingY = 0;
+      break;
+    }
+    await sendPendingMove();
+  }
+}
+
+pad.addEventListener('pointerdown', e => {
+  if (dragId !== null) return;
+  dragId = e.pointerId;
+  lastX = e.clientX; lastY = e.clientY;
+  tapX = e.clientX; tapY = e.clientY;
+  tapT0 = performance.now(); tapMoved = 0;
+  try { pad.setPointerCapture(e.pointerId); } catch (e) {}
+  e.preventDefault();
+});
+pad.addEventListener('pointermove', e => {
+  if (e.pointerId !== dragId) return;
+  const mul = parseFloat(document.getElementById('speed').value) || 2;
+  pendingX += (e.clientX - lastX) * mul;
+  pendingY += (e.clientY - lastY) * mul;
+  tapMoved = Math.max(tapMoved, Math.hypot(e.clientX - tapX, e.clientY - tapY));
+  lastX = e.clientX; lastY = e.clientY;
+  scheduleMove();
+  e.preventDefault();
+});
+function endDrag(e) {
+  if (e.pointerId !== dragId) return;
+  const isTap = e.type === 'pointerup' &&
+                performance.now() - tapT0 < 400 &&
+                tapMoved < 10;
+  dragId = null;
+  e.preventDefault();
+  if (isTap) clickMouse(1);
+}
+pad.addEventListener('pointerup', endDrag);
+pad.addEventListener('pointercancel', endDrag);
+
+async function clickMouse(button) {
+  try {
+    await flushMoves();
+    const r = await fetch('/mouse_click?button=' + button, {cache:'no-store'});
+    const j = await r.json();
+    if (j.ok) { ppos.x = j.x; ppos.y = j.y; placeCursor(); }
+  } catch (e) {}
+}
+async function mouseCenter() {
+  try {
+    const r = await fetch('/mouse_center', {cache:'no-store'});
+    const j = await r.json();
+    if (j.ok) { ppos.x = j.x; ppos.y = j.y; placeCursor(); }
+  } catch (e) {}
+}
+function reloadView() {
+  ifr.src = '/viewer.html?t=' + Date.now();
+  setStatus('画面重连中…');
+}
+function toggleAudio() {
+  const a = document.getElementById('player');
+  const b = document.getElementById('audioBtn');
+  if (!audioOn) {
+    a.src = '/audio.mp3?t=' + Date.now();
+    a.play().then(() => {
+      audioOn = true;
+      b.textContent = '关闭声音';
+      setStatus('声音播放中');
+    }).catch(() => setStatus('请再点一次“开启声音”'));
+  } else {
+    a.pause();
+    a.removeAttribute('src');
+    audioOn = false;
+    b.textContent = '开启声音';
+  }
+}
+function showHelp() { document.getElementById('helpPanel').hidden = false; }
+function hideHelp() { document.getElementById('helpPanel').hidden = true; }
+window.addEventListener('error', e => { setStatus('脚本错误: ' + e.message); });
+
+ifr.addEventListener('load', () => { setTimeout(placeCursor, 400); });
+window.addEventListener('resize', placeCursor);
+setInterval(placeCursor, 250);
+setInterval(refreshPointer, 700);
+setInterval(refreshStatus, 2000);
+refreshPointer();
+refreshStatus();
+</script>
+</body>
+</html>

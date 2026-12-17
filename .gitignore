@@ -1,0 +1,37 @@
+# Game content (never commit)
+game/
+recomp/
+*.exe
+*.dll
+*.wav
+*.sav
+*.ppm
+*.png
+*.apk
+*.obb
+
+# Generated objects / binaries
+obj/
+obj_hle/
+wa1_host*
+*.o
+*.so
+*.a
+*.class
+*.jar
+
+# Local logs and build output
+*.log
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+.gradle/
+build/
+local.properties
+__pycache__/
+*.pyc
+
+# Private/local state
+.env
+.env.*

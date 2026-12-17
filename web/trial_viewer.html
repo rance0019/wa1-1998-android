@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin:0; height:100%; overflow:hidden; background:#000; }
+  #screen { width:100%; height:100%; background:#000; }
+  #status {
+    position:absolute; left:0; right:0; top:0; padding:5px 8px;
+    color:#e8edf5; background:rgba(0,0,0,.65); font:12px sans-serif;
+    display:none; z-index:2;
+  }
+</style>
+</head>
+<body>
+<div id="screen"></div>
+<div id="status">连接中…</div>
+<script type="module">
+import RFB from '/core/rfb.js';
+
+const status = document.getElementById('status');
+status.style.display = 'block';
+try {
+  const rfb = new RFB(document.getElementById('screen'),
+                      'ws://127.0.0.1:6080/websockify');
+  rfb.scaleViewport = true;
+  rfb.viewOnly = true;
+  rfb.showDotCursor = false;
+  window.__rfb = rfb;
+  rfb.addEventListener('connect', () => { status.style.display = 'none'; });
+  rfb.addEventListener('disconnect', () => {
+    status.style.display = 'block';
+    status.textContent = '画面连接已断开，请点“重连画面”';
+  });
+} catch (e) {
+  status.textContent = '画面连接失败：' + e;
+}
+</script>
+</body>
+</html>

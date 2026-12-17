@@ -1,0 +1,477 @@
+diff --git a/runtime/win32hle/gdidc.c b/runtime/win32hle/gdidc.c
+index db87df8..80ae8c3 100644
+--- a/runtime/win32hle/gdidc.c
++++ b/runtime/win32hle/gdidc.c
+@@ -21,6 +21,10 @@
+ #include <unistd.h>
+ #include <SDL2/SDL.h>
+ #include <SDL2/SDL_ttf.h>
++#include <ft2build.h>
++#include FT_FREETYPE_H
++#include FT_OUTLINE_H
++#include FT_BITMAP_H
+ #include "win32hle.h"
+ 
+ #define TRANSPARENT 1
+@@ -39,6 +43,7 @@ typedef struct {
+ #define MAX_DC 4096                      /* Civilization III's jgl keeps one per surface */
+ static dc_t g_dc[MAX_DC], g_saved[MAX_DC];
+ #define DC_BASE 0x0DC10000u
++static uint32_t g_window_font;                          /* last CJK font selected into a window DC */
+ 
+ typedef struct { int used; int height, width, weight, italic, quality; char face[32]; TTF_Font *ttf; int crisp, synth_bold, underline; } font_t;
+ #define MAX_FONTS 1024                    /* Civilization III: 37 sizes in each of 8 styles */
+@@ -86,6 +91,7 @@ uint32_t hle_gdi_window_dc(void) {
+     uint32_t d = new_dc();
+     dc_t *x = DC(d);
+     if (x && g_win_px) x->px = g_win_px, x->w = g_win_w, x->h = g_win_h, x->pitch = g_win_pitch, x->bpp = g_win_bpp, x->win = 1;
++    if (x && g_window_font) x->font = g_window_font;
+     return d;
+ }
+ void (*hle_gdi_window_hook)(void);                     /* the presenter: a blit reached the window */
+@@ -123,8 +129,9 @@ static int font_data(const char *path) {                 /* its slot, read on fi
+ }
+ static TTF_Font *open_font(const char *path, int size) {
+     int i = font_data(path);
+-    if (i < 0) return TTF_OpenFont(path, size);
+-    return TTF_OpenFontRW(SDL_RWFromConstMem(g_font_files[i].data, (int)g_font_files[i].n), 1, size);
++    long index = (strstr(path, "NotoSansCJK") || strstr(path, "NotoSerifCJK")) ? 2 : 0;
++    if (i < 0) return TTF_OpenFontIndex(path, size, index);
++    return TTF_OpenFontIndexRW(SDL_RWFromConstMem(g_font_files[i].data, (int)g_font_files[i].n), 1, size, index);
+ }
+ /* Whether Windows smooths this face at this size: its 'gasp' table says,
+  * range by range (GASP_DOGRAY); with none, it does. Civilization III's
+@@ -207,6 +214,12 @@ const char *hle_font_file(const char *face, int bold, int italic) {
+     const char *family = "Liberation Sans", *style = bold && italic ? "Bold Italic" : bold ? "Bold" : italic ? "Italic" : "Regular";
+     if (!strncasecmp(face, "Times", 5) || !strcasecmp(face, "MS Serif") || !strcasecmp(face, "Georgia")) family = "Liberation Serif";
+     else if (!strncasecmp(face, "Courier", 7) || !strcasecmp(face, "Fixedsys") || !strcasecmp(face, "Terminal")) family = "Liberation Mono";
++    /* The 1998 Chinese build asks GDI for Microsoft YaHei and draws its own
++     * glyphs; Noto Sans CJK SC is this host's installed face for it. */
++    else if (strcasestr(face, "YaHei") || strcasestr(face, "SimSun") || strcasestr(face, "SimHei") ||
++             strcasestr(face, "JhengHei") || strcasestr(face, "MingLiU") || strcasestr(face, "MS Gothic") ||
++             strcasestr(face, "Meiryo") || strcasestr(face, "Yu Gothic") || strcasestr(face, "Noto Sans CJK"))
++        family = "Noto Sans CJK SC";
+     char cmd[256];
+     snprintf(cmd, sizeof cmd, "fc-match -f '%%{file}' '%s:style=%s' 2>/dev/null", family, style);
+     FILE *p = popen(cmd, "r");
+@@ -270,6 +283,109 @@ static TTF_Font *ttf_of(font_t *f) {
+     return f->ttf;
+ }
+ 
++/* ---- GetGlyphOutlineW ----
++ * The 1998 Chinese build does not use TextOutA: it asks GDI for each glyph's
++ * metrics (GGO_METRICS) and then its outline/bitmap, and draws the text with
++ * its own engine. The DC's font is "Microsoft YaHei", mapped above to the
++ * installed Noto Sans CJK SC TTC (face index 2). This is the GGO_METRICS
++ * half first; further formats are added from the format log. */
++static FT_Library g_glyph_lib;
++static FT_Face g_glyph_face;
++static char g_glyph_path[512];
++static int g_glyph_index = -1, g_glyph_size;
++static uint32_t g_glyph_formats;
++
++static int glyph_face(const char *path, int index, int size) {
++    if (!g_glyph_lib && FT_Init_FreeType(&g_glyph_lib)) return 0;
++    if (g_glyph_face && g_glyph_index == index && g_glyph_size == size && !strcmp(g_glyph_path, path))
++        return 1;
++    if (g_glyph_face) { FT_Done_Face(g_glyph_face); g_glyph_face = NULL; }
++    if (FT_New_Face(g_glyph_lib, path, index, &g_glyph_face)) return 0;
++    (void)FT_Select_Charmap(g_glyph_face, FT_ENCODING_UNICODE);
++    if (FT_Set_Pixel_Sizes(g_glyph_face, 0, (FT_UInt)size)) {
++        FT_Done_Face(g_glyph_face); g_glyph_face = NULL; return 0;
++    }
++    snprintf(g_glyph_path, sizeof g_glyph_path, "%s", path);
++    g_glyph_index = index; g_glyph_size = size;
++    return 1;
++}
++
++uint32_t hle_gdi_glyph_outline(uint32_t hdc, uint32_t ch, uint32_t format,
++                               uint32_t lpgm_va, uint32_t cb, uint32_t buf_va,
++                               uint32_t matrix_va) {
++    (void)matrix_va;
++    dc_t *d = DC(hdc);
++    if (!d) return 0xFFFFFFFFu;
++    font_t *f = FONT(d->font);
++    const char *path = hle_font_file(f->face, f->weight >= 600, f->italic);
++    if (!path) return 0xFFFFFFFFu;
++    int index = (strstr(path, "NotoSansCJK") || strstr(path, "NotoSerifCJK")) ? 2 : 0;
++    int em = f->height < 0 ? -f->height : f->height > 0 ? f->height * 87 / 100 : 11;
++    if (em < 1) em = 1;
++    if (!glyph_face(path, index, em)) return 0xFFFFFFFFu;
++
++    uint32_t fmt = format & ~0x180u;                     /* GGO_GLYPH_INDEX | GGO_UNHINTED */
++    if (fmt < 32 && !(g_glyph_formats & (1u << fmt))) {
++        g_glyph_formats |= 1u << fmt;
++        fprintf(stderr, "[glyph] face=\"%s\" height=%d em=%d file=%s format=0x%x firstch=%04x cb=%u\n",
++                f->face, f->height, em, path, format, ch, cb);
++    }
++    FT_UInt glyph = (format & 0x80u) ? ch : FT_Get_Char_Index(g_glyph_face, ch);
++    if (FT_Load_Glyph(g_glyph_face, glyph, FT_LOAD_DEFAULT)) return 0xFFFFFFFFu;
++    FT_GlyphSlot g = g_glyph_face->glyph;
++    FT_BBox bbox;
++    if (g->format == FT_GLYPH_FORMAT_OUTLINE) {
++        FT_Outline_Get_CBox(&g->outline, &bbox);
++    } else {
++        bbox.xMin = g->metrics.horiBearingX;
++        bbox.xMax = bbox.xMin + g->metrics.width;
++        bbox.yMax = g->metrics.horiBearingY;
++        bbox.yMin = bbox.yMax - g->metrics.height;
++    }
++    int32_t bw = (int32_t)((bbox.xMax - bbox.xMin) >> 6);
++    int32_t bh = (int32_t)((bbox.yMax - bbox.yMin) >> 6);
++    if (bw < 0) bw = 0;
++    if (bh < 0) bh = 0;
++    if (!bw) bw = 1;                                     /* as Wine's compute_metrics */
++    if (!bh) bh = 1;
++    if (lpgm_va) {
++        MEM32(lpgm_va)      = (uint32_t)bw;
++        MEM32(lpgm_va + 4)  = (uint32_t)bh;
++        MEM32(lpgm_va + 8)  = (uint32_t)(bbox.xMin >> 6);
++        MEM32(lpgm_va + 12) = (uint32_t)(bbox.yMax >> 6);
++        MEM16(lpgm_va + 16) = (uint16_t)(g->advance.x >> 6);
++        MEM16(lpgm_va + 18) = 0;
++    }
++    if (fmt == 0) return 1;                              /* GGO_METRICS */
++    if (fmt == 1) {                                      /* GGO_BITMAP */
++        int32_t w0 = (int32_t)((bbox.xMax - bbox.xMin) >> 6);
++        int32_t h0 = (int32_t)((bbox.yMax - bbox.yMin) >> 6);
++        if (w0 < 0) w0 = 0;
++        if (h0 < 0) h0 = 0;
++        uint32_t pitch = (uint32_t)((w0 + 31) >> 5) << 2;
++        uint32_t needed = pitch * (uint32_t)h0;
++        if (!buf_va || cb == 0) return needed;
++        if (needed == 0) return 0;
++        if (cb != 0xFFFFFFFFu && cb < needed) return 0xFFFFFFFFu;
++        if (g->format != FT_GLYPH_FORMAT_OUTLINE) return 0xFFFFFFFFu;
++        uint8_t *dst = (uint8_t *)hle_ptr(buf_va);
++        if (!dst) return 0xFFFFFFFFu;
++        FT_Outline_Translate(&g->outline, -bbox.xMin, -bbox.yMin);
++        FT_Bitmap bm;
++        memset(&bm, 0, sizeof bm);
++        bm.rows = (unsigned)h0;
++        bm.width = (unsigned)w0;
++        bm.pitch = (int)pitch;
++        bm.buffer = dst;
++        bm.pixel_mode = FT_PIXEL_MODE_MONO;
++        bm.num_grays = 2;
++        memset(dst, 0, needed);
++        if (FT_Outline_Get_Bitmap(g_glyph_lib, &g->outline, &bm)) return 0xFFFFFFFFu;
++        return needed;
++    }
++    return 0xFFFFFFFFu;
++}
++
+ static void g_CreateFontA(void) {                        /* (h, w, esc, orient, weight, italic, underline, strike, charset, out, clip, quality, pitch, face) */
+     for (int i = 0; i < MAX_FONTS; i++)
+         if (!g_font[i].used) {
+@@ -279,6 +395,7 @@ static void g_CreateFontA(void) {                        /* (h, w, esc, orient,
+             f->width = (int)A32(1);                       /* as LOGFONT's lfWidth (#160) */
+             f->underline = A32(6) != 0;
+             snprintf(f->face, sizeof f->face, "%s", ASTR(13) ? ASTR(13) : "Arial");
++            { static int n; if (n < 32) { n++; fprintf(stderr, "[font] CreateFontA handle=%08x face=\"%s\" height=%d weight=%d\n", FONT_BASE + (uint32_t)i, f->face, f->height, f->weight); } }
+             RET(FONT_BASE + (uint32_t)i, 14);
+         }
+     RET(SYSTEM_FONT, 14);
+@@ -295,6 +412,7 @@ static void g_CreateFontIndirectA(void) {                /* LOGFONTA: height, wi
+             snprintf(f->face, sizeof f->face, "%s", (const char *)hle_ptr(lf + 28));
+             if (win32hle_trace) fprintf(stderr, "[gdi] CreateFontIndirectA(\"%s\", height %d, width %d, weight %d, italic %d, underline %d, quality %d)\n",
+                                         f->face, f->height, (int)MEM32(lf + 4), f->weight, f->italic, MEM8(lf + 21), f->quality);
++            { static int n; if (n < 32) { n++; fprintf(stderr, "[font] CreateFontIndirectA handle=%08x face=\"%s\" height=%d weight=%d\n", FONT_BASE + (uint32_t)i, f->face, f->height, f->weight); } }
+             RET(FONT_BASE + (uint32_t)i, 1);
+         }
+     RET(SYSTEM_FONT, 1);
+@@ -310,7 +428,7 @@ typedef struct {
+     int used, type;
+     uint32_t color; int style, width;
+     uint8_t *px; int w, h, pitch, bpp, owns;             /* bitmap */
+-    uint32_t *pal; int paln;                             /* palette: paln COLORREFs; a DIB's colour table, 0x00RRGGBB */
++    uint32_t *pal; int paln;                             /* palette: paln COLORREFs (R in the low byte) */
+     int is555;                                           /* a 16bpp DIB in 5-5-5 (BI_RGB) */
+ } gobj_t;
+ #define MAX_GOBJ 8192
+@@ -441,7 +559,9 @@ static void g_SelectObject(void) {                       /* (hdc, obj) -> the pr
+     dc_t *d = DC(A32(0));
+     uint32_t o = A32(1), old;
+     if (o >= FONT_BASE && o <= SYSTEM_FONT) {
++        { static int n; if (n < 48) { n++; fprintf(stderr, "[font] SelectObject hdc=%08x font=%08x old=%08x\n", A32(0), o, d ? d->font : 0); } }
+         if (!d) RET(SYSTEM_FONT, 2);
++        { font_t *nf = FONT(o); if (nf && (strcasestr(nf->face, "YaHei") || strcasestr(nf->face, "Noto"))) g_window_font = o; }
+         old = d->font, d->font = o; RET(old, 2);
+     }
+     gobj_t *g = GOBJ(o);
+@@ -877,6 +997,100 @@ static void g_StretchBlt(void) { dc_t *d = DC(A32(0)), *s = DC(A32(5)); blt(d,(i
+ static void g_CreateCompatibleDC(void) { RET(new_dc(), 1); }   /* a memory DC; a bitmap is selected into it */
+ static void g_DeleteDC(void) { hle_gdi_release_dc(A32(0)); RET(1, 1); }
+ 
++static uint32_t dib_u32(const uint8_t *p) {
++    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
++}
++static uint16_t dib_u16(const uint8_t *p) {
++    return (uint16_t)(p[0] | p[1] << 8);
++}
++
++/* SetDIBitsToDevice, ported from BottleShip's GDI path: a raw DIB in guest
++ * memory lands on a DC's pixels, 8bpp through its colour table (or the DC's
++ * selected palette for DIB_PAL_COLORS), 24/32bpp direct. This is one-to-one,
++ * with bottom-up DIB rows reversed and the uStartScan/ySrc scan window
++ * honoured the way SetDIBitsToDevice's callers use it. */
++int hle_gdi_dibits_to_device(uint32_t hdc, int xd, int yd, int wd, int hd,
++                             int xs, int ys, uint32_t startscan, uint32_t scanlines,
++                             uint32_t bits_va, uint32_t bmi_va, uint32_t coloruse) {
++    dc_t *d = DC(hdc);
++    const uint8_t *bmi = (const uint8_t *)hle_ptr(bmi_va);
++    const uint8_t *src = (const uint8_t *)hle_ptr(bits_va);
++    if (!d || !d->px || !bmi || !src || wd <= 0 || hd <= 0) return 0;
++
++    uint32_t biSize = dib_u32(bmi);
++    int32_t  biW = (int32_t)dib_u32(bmi + 4);
++    int32_t  biH = (int32_t)dib_u32(bmi + 8);
++    uint16_t bpp = dib_u16(bmi + 14);
++    uint32_t comp = dib_u32(bmi + 16);
++    uint32_t used = dib_u32(bmi + 32);
++    int absW = biW < 0 ? -biW : biW;
++    int absH = biH < 0 ? -biH : biH;
++    int topdown = biH < 0;
++    if (absW <= 0 || absH <= 0) return 0;
++    if (bpp != 8 && bpp != 24 && bpp != 32) return 0;
++    if (comp != 0) return 0;
++
++    uint32_t pal[256];
++    if (bpp == 8) {
++        int n = (int)(used ? used : 256);
++        if (n > 256) n = 256;
++        gobj_t *po = GOBJ(d->pal);
++        if (coloruse == 1 && po && po->pal) {             /* DIB_PAL_COLORS */
++            /* A logical palette stores Windows COLORREFs (R in the low byte),
++             * while the scanout path below wants 0x00RRGGBB pixels. */
++            for (int i = 0; i < n; i++) {
++                uint32_t c = po->pal[i];
++                pal[i] = ((c & 0xFFu) << 16) | (c & 0xFF00u) | ((c >> 16) & 0xFFu);
++            }
++        } else {
++            const uint8_t *pt = bmi + biSize;
++            for (int i = 0; i < n; i++) {
++                const uint8_t *q = pt + 4 * i;
++                pal[i] = (uint32_t)q[0] | (uint32_t)q[1] << 8 | (uint32_t)q[2] << 16;
++            }
++        }
++        for (int i = n; i < 256; i++) pal[i] = (uint32_t)i * 0x010101u;
++    }
++
++    uint32_t stride = (uint32_t)((absW * (int)bpp + 31) / 32 * 4);
++    int base = ys - (int)startscan;
++    if (base < 0) base = 0;
++    if (base >= absH) return 0;
++    int drawH = hd;
++    if (drawH > absH - base) drawH = absH - base;
++    if (scanlines && (uint32_t)(base + drawH) > scanlines) {
++        if ((int)scanlines > base) drawH = (int)scanlines - base;
++        else drawH = 0;
++    }
++    if (drawH <= 0) return 0;
++
++    for (int dy = 0; dy < drawH; dy++) {
++        int py = yd + dy;
++        if (py < 0 || py >= d->h) continue;
++        int di = topdown ? base + dy : base + drawH - 1 - dy;
++        const uint8_t *row = src + (size_t)di * stride;
++        for (int dx = 0; dx < wd; dx++) {
++            int px = xd + dx;
++            if (px < 0 || px >= d->w) continue;
++            int sx = xs + dx;
++            if (sx < 0 || sx >= absW) continue;
++            uint32_t rgb;
++            if (bpp == 8) {
++                rgb = pal[row[sx] & 0xFF];
++            } else if (bpp == 24) {
++                const uint8_t *q = row + (size_t)sx * 3;
++                rgb = (uint32_t)q[0] | (uint32_t)q[1] << 8 | (uint32_t)q[2] << 16;
++            } else {
++                const uint8_t *q = row + (size_t)sx * 4;
++                rgb = (uint32_t)q[0] | (uint32_t)q[1] << 8 | (uint32_t)q[2] << 16;
++            }
++            put(d, px, py, d->bpp == 32 ? rgb : from_rgb(d, rgb));
++        }
++    }
++    if (d->win) { g_win_seq++; if (hle_gdi_window_hook) hle_gdi_window_hook(); }
++    return 1;
++}
++
+ const win32hle_shim win32hle_gdidc[] = {
+     { "GetSysColorBrush", g_GetSysColorBrush },
+     { "GetObjectA", g_GetObjectA },
+diff --git a/runtime/win32hle/user32.c b/runtime/win32hle/user32.c
+index bb51133..f5614d1 100644
+--- a/runtime/win32hle/user32.c
++++ b/runtime/win32hle/user32.c
+@@ -700,6 +700,15 @@ static void u_TranslateMessage(void) {
+ }
+ static void u_DispatchMessageA(void) {
+     uint32_t lp = A32(0), h = MEM32(lp), m = MEM32(lp + 4);
++    if (m == WM_MOUSEMOVE || m == WM_LBUTTONDOWN || m == WM_LBUTTONUP ||
++        m == WM_KEYDOWN || m == WM_KEYUP || m == WM_CHAR || m == WM_SETFOCUS ||
++        m == WM_KILLFOCUS || m == WM_ACTIVATE) {
++        static int n;
++        if (n < 160) {
++            n++;
++            fprintf(stderr, "[msg] hwnd=%08x m=%04x w=%08x l=%08x\n", h, m, MEM32(lp + 8), MEM32(lp + 12));
++        }
++    }
+     if (m == WM_TIMER && MEM32(lp + 12)) {               /* a TIMERPROC */
+         uint32_t a[4] = { h, WM_TIMER, MEM32(lp + 8), hle_ticks_ms() };
+         RET(hle_call_guest(MEM32(lp + 12), 4, a), 1);
+@@ -769,6 +778,14 @@ void hle_input_mouse(uint32_t message, int sx, int sy) {
+      * a dialog, which the default answers HTCLIENT, and not while a window has the mouse. */
+     if (t && message == WM_MOUSEMOVE && !(g_capture && W(g_capture)) && W(t) && W(t)->kind == K_DIALOG)
+         q_push(t, WM_NCHITTEST, 0, ((uint32_t)(sy & 0xFFFF) << 16) | (uint32_t)(sx & 0xFFFF));
++    /* A click on a window without an active/focus window activates it, as a
++     * real desktop does. Trailing window teardown can leave these zero even
++     * though the game's window is the only one left; without this, a game
++     * that checks GetActiveWindow/GetFocus ignores mouse and keyboard input. */
++    if (t && down) {
++        if (!g_active) g_active = t;
++        if (!g_focus) set_focus(t);
++    }
+     if (t) q_push(t, message, mk_state(), ((uint32_t)(cy & 0xFFFF) << 16) | (uint32_t)(cx & 0xFFFF));
+     if (hle_input_hook) hle_input_hook();
+ }
+@@ -780,6 +797,13 @@ void hle_input_key(int down, uint32_t vk, uint32_t scan) {
+     if (vk == 0xA2 || vk == 0xA3) { if (down) g_keys[VK_CONTROL] |= 0x80; else g_keys[VK_CONTROL] &= 1; }
+     if (vk == 0xA4 || vk == 0xA5) { if (down) g_keys[VK_MENU] |= 0x80; else g_keys[VK_MENU] &= 1; }
+     uint32_t t = hle_focus_window();
++    if (!t) {
++        t = hle_window_at(g_cursor_x, g_cursor_y, NULL, NULL);
++        if (t) {
++            if (!g_active) g_active = t;
++            if (!g_focus) set_focus(t);
++        }
++    }
+     int alt = (g_keys[VK_MENU] & 0x80) != 0;
+     /* The keys Windows marks extended (bit 24): without it a game reading
+      * the scan code takes Delete for the keypad's ".", the arrows for its
+diff --git a/runtime/win32hle/winmm.c b/runtime/win32hle/winmm.c
+index 817c448..0d657b4 100644
+--- a/runtime/win32hle/winmm.c
++++ b/runtime/win32hle/winmm.c
+@@ -16,6 +16,15 @@
+ #include <string.h>
+ #include "win32hle.h"
+ 
++/* Optional real-audio hooks supplied by the White Album host.  They are weak
++ * so pcrecomp's own HLE selftests and other hosts still link without them. */
++extern void wa1_audio_wave_open(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t)
++    __attribute__((weak));
++extern void wa1_audio_wave_write(uint32_t, const void *, uint32_t)
++    __attribute__((weak));
++extern void wa1_audio_wave_reset(uint32_t) __attribute__((weak));
++extern void wa1_audio_wave_close(uint32_t) __attribute__((weak));
++
+ #define MMSYSERR_NOERROR  0u
+ #define MMSYSERR_ERROR    1u
+ #define JOYERR_UNPLUGGED  167u
+@@ -104,21 +113,100 @@ static void m_joyGetPosEx(void)     { RET(JOYERR_UNPLUGGED, 2); }
+ 
+ /* --- waveOut: a silent device that retires every buffer at once ---
+  * waveOutOpen succeeds with a fake handle; waveOutWrite marks the WAVEHDR done
+- * and not-in-queue, so a mixer that waits for buffers to drain keeps going. */
++ * and not-in-queue, so a mixer that waits for buffers to drain keeps going.
++ * The WAVEHDR completion callbacks are still delivered (MM_WOM_DONE or the
++ * game's callback function), which games like this one may wait on before
++ * enabling their input. */
++#define CALLBACK_TYPEMASK 0x00070000u
++#define CALLBACK_WINDOW   0x00010000u
++#define CALLBACK_THREAD   0x00020000u
++#define CALLBACK_FUNCTION 0x00030000u
++#define CALLBACK_EVENT    0x00050000u
++#define MM_WOM_OPEN       0x03BBu
++#define MM_WOM_CLOSE      0x03BCu
++#define MM_WOM_DONE       0x03BDu
++#define MAX_WAVEOUTS      16
++static struct { int used; uint32_t h; uint32_t flags, cb, inst; } g_wo[MAX_WAVEOUTS];
++static uint32_t g_wo_next = 0x5A5E0001u;
++struct wo_done_arg { uint32_t proc, hwo, msg, inst, hdr; };
++static void *wo_done_thread(void *vp) {
++    struct wo_done_arg *a = (struct wo_done_arg *)vp;
++    uint32_t args[5] = { a->hwo, a->msg, a->inst, a->hdr, 0 };
++    hle_call_guest(a->proc, 5, args);
++    free(a);
++    return NULL;
++}
++static void waveout_notify(uint32_t hwo, uint32_t msg, uint32_t hdr) {
++    for (int i = 0; i < MAX_WAVEOUTS; i++) {
++        if (!g_wo[i].used || g_wo[i].h != hwo) continue;
++        uint32_t type = g_wo[i].flags & CALLBACK_TYPEMASK;
++        if (type == CALLBACK_WINDOW) {
++            hle_post_message(g_wo[i].cb, msg, hwo, hdr);
++        } else if (type == CALLBACK_FUNCTION) {
++            struct wo_done_arg *a = (struct wo_done_arg *)malloc(sizeof *a);
++            if (a) {
++                a->proc = g_wo[i].cb; a->hwo = hwo; a->msg = msg; a->inst = g_wo[i].inst; a->hdr = hdr;
++                pthread_t th;
++                if (pthread_create(&th, NULL, wo_done_thread, a) == 0) pthread_detach(th);
++                else free(a);
++            }
++        } else if (type == CALLBACK_EVENT) {
++            mach_enter(); hle_set_event(g_wo[i].cb); mach_leave();
++        }
++        return;
++    }
++}
+ static void m_waveOutOpen(void) {              /* (&hwo, devID, &fmt, cb, inst, flags) */
+     uint32_t ph = A32(0);
+-    if (ph) MEM32(ph) = 0x5A5E0001u;           /* a nonzero HWAVEOUT */
++    int slot = -1;
++    for (int i = 0; i < MAX_WAVEOUTS; i++) if (!g_wo[i].used) { slot = i; break; }
++    if (slot < 0) RET(4u, 6);                  /* MMSYSERR_ALLOCATED */
++    g_wo[slot].used = 1, g_wo[slot].h = g_wo_next++;
++    g_wo[slot].flags = A32(5), g_wo[slot].cb = A32(3), g_wo[slot].inst = A32(4);
++    if (wa1_audio_wave_open) {
++        uint32_t f = A32(2);
++        uint8_t *fp = f ? (uint8_t *)hle_ptr(f) : NULL;
++        if (fp) {
++            uint32_t tag = (uint32_t)fp[0] | (uint32_t)fp[1] << 8;
++            uint32_t ch = (uint32_t)fp[2] | (uint32_t)fp[3] << 8;
++            uint32_t rate = (uint32_t)fp[4] | (uint32_t)fp[5] << 8 |
++                            (uint32_t)fp[6] << 16 | (uint32_t)fp[7] << 24;
++            uint32_t bits = (uint32_t)fp[14] | (uint32_t)fp[15] << 8;
++            wa1_audio_wave_open(g_wo[slot].h, tag, ch, rate, bits);
++        }
++    }
++    { static int n; if (n < 8) { n++; fprintf(stderr, "[wave] open hwo=%08x flags=%08x cb=%08x inst=%08x\n",
++                                            g_wo[slot].h, g_wo[slot].flags, g_wo[slot].cb, g_wo[slot].inst); } }
++    if (ph) MEM32(ph) = g_wo[slot].h;          /* a nonzero HWAVEOUT */
++    waveout_notify(g_wo[slot].h, MM_WOM_OPEN, 0);
+     RET(MMSYSERR_NOERROR, 6);
+ }
+ static void m_waveOutWrite(void) {             /* (hwo, lpWaveHdr, cbwh) */
+-    uint32_t wh = A32(1);
++    uint32_t hwo = A32(0), wh = A32(1);
++    if (wa1_audio_wave_write && wh) {
++        uint32_t data = MEM32(wh);
++        uint32_t len = MEM32(wh + 4);
++        if (data && len && hle_ptr(data))
++            wa1_audio_wave_write(hwo, hle_ptr(data), len);
++    }
+     if (wh) { MEM32(wh + 16) = (MEM32(wh + 16) | WHDR_DONE) & ~WHDR_INQUEUE; }
++    { static int n; if (n < 8) { n++; fprintf(stderr, "[wave] write hwo=%08x hdr=%08x\n", hwo, wh); } }
++    waveout_notify(hwo, MM_WOM_DONE, wh);
+     RET(MMSYSERR_NOERROR, 3);
+ }
+ static void m_waveOutPrepareHeader(void)   { uint32_t wh=A32(1); if(wh) MEM32(wh+16)|=0x00000002u/*WHDR_PREPARED*/; RET(MMSYSERR_NOERROR, 3); }
+ static void m_waveOutUnprepareHeader(void) { uint32_t wh=A32(1); if(wh) MEM32(wh+16)&=~0x00000002u; RET(MMSYSERR_NOERROR, 3); }
+-static void m_waveOutReset(void)       { RET(MMSYSERR_NOERROR, 1); }
+-static void m_waveOutClose(void)       { RET(MMSYSERR_NOERROR, 1); }
++static void m_waveOutReset(void)       {
++    if (wa1_audio_wave_reset) wa1_audio_wave_reset(A32(0));
++    RET(MMSYSERR_NOERROR, 1);
++}
++static void m_waveOutClose(void)       {
++    uint32_t h=A32(0);
++    if (wa1_audio_wave_close) wa1_audio_wave_close(h);
++    waveout_notify(h, MM_WOM_CLOSE, 0);
++    for (int i=0;i<MAX_WAVEOUTS;i++) if (g_wo[i].used && g_wo[i].h==h) g_wo[i].used=0;
++    RET(MMSYSERR_NOERROR, 1);
++}
+ static void m_waveOutGetNumDevs(void)  { RET(1, 0); }          /* one (silent) device */
+ static void m_waveOutGetDevCapsA(void) { RET(MMSYSERR_NOERROR, 3); }
+ 
