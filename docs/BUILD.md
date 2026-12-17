@@ -1,5 +1,8 @@
 # 构建与运行说明
 
+Android APK（`android/`、`scripts/android_prepare.sh`、`scripts/android_build.sh`）
+见 [ANDROID.md](ANDROID.md)。
+
 ## 前提
 
 - 本仓库是参考仓库，不附带原版游戏或重编译生成文件。

@@ -1,5 +1,8 @@
 # Android APK 路线调研（2026-12-17）
 
+> 更新：本调研结束后，原生 Android APK 路线已经实现并交付（v0.4），源码在
+> `android/`，构建/输入实现/已知问题见 [ANDROID.md](ANDROID.md)。本文保留为早期调研记录。
+
 ## 结论摘要
 
 目前没有找到能把这个 **Win32 → AArch64 Linux 重编译 host** 直接打成单个游戏 APK 的现成工具。现有选择分两类：

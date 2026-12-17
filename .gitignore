@@ -35,3 +35,19 @@ __pycache__/
 # Private/local state
 .env
 .env.*
+
+# Android: staged third-party SDL Java/resources, Gradle wrapper, game assets
+android/third_party/
+android/app/src/main/assets/
+android/app/src/main/java/org/libsdl/
+android/app/src/main/res/mipmap-*/
+android/app/src/main/res/values/colors.xml
+android/app/src/main/res/values/styles.xml
+android/gradlew
+android/gradlew.bat
+android/gradle/
+android/.gradle/
+android/build/
+android/.cxx/
+android/app/build/
+android/app/.cxx/

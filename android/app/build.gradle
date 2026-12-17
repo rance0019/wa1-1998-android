@@ -1,0 +1,48 @@
+plugins {
+    id 'com.android.application'
+}
+
+def pcRoot = System.getenv('PC_ROOT') ?: '/root/workspace/pcrecomp'
+def wa1Root = System.getenv('WA1_ROOT') ?: '/root/workspace/wa1-1998'
+
+android {
+    namespace 'org.libsdl.app'
+    compileSdk 36
+    ndkVersion '27.1.12297006'
+
+    defaultConfig {
+        applicationId 'com.dsh.wa1'
+        minSdk 24
+        targetSdk 36
+        versionCode 4
+        versionName '0.4'
+        ndk { abiFilters 'arm64-v8a' }
+        externalNativeBuild {
+            cmake {
+                arguments '-DSDL_CCACHE=OFF', '-DANDROID_STL=c++_static',
+                        "-DPC_ROOT=$pcRoot", "-DWA1_ROOT=$wa1Root"
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path 'src/main/cpp/CMakeLists.txt'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    androidResources {
+        noCompress += ['wav', 'pak']
+    }
+
+    lint {
+        abortOnError false
+    }
+}

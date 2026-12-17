@@ -1,5 +1,5 @@
 diff --git a/runtime/win32hle/gdidc.c b/runtime/win32hle/gdidc.c
-index db87df8..80ae8c3 100644
+index db87df8..2369883 100644
 --- a/runtime/win32hle/gdidc.c
 +++ b/runtime/win32hle/gdidc.c
 @@ -21,6 +21,10 @@
@@ -41,7 +41,20 @@ index db87df8..80ae8c3 100644
  }
  /* Whether Windows smooths this face at this size: its 'gasp' table says,
   * range by range (GASP_DOGRAY); with none, it does. Civilization III's
-@@ -207,6 +214,12 @@ const char *hle_font_file(const char *face, int bold, int italic) {
+@@ -204,9 +211,25 @@ static void g_RemoveFontResourceA(void) { RET(1, 1); }
+ const char *hle_font_file(const char *face, int bold, int italic) {
+     static char path[512];
+     for (int i = 0; i < g_nadded; i++) if (!strcasecmp(g_added[i].family, face)) return g_added[i].path;   /* ponytail: one file per face, its style whatever bold asks */
++#ifdef __ANDROID__
++    /* Android has no fontconfig.  Noto Sans CJK is the system CJK face used by
++     * this phone; its TTC face index is 2 (see open_font). */
++    (void)bold; (void)italic; (void)face;
++    if (access("/system/fonts/NotoSansCJK-Regular.ttc", R_OK) == 0)
++        return "/system/fonts/NotoSansCJK-Regular.ttc";
++    if (access("/system/fonts/DroidSansFallbackFull.ttf", R_OK) == 0)
++        return "/system/fonts/DroidSansFallbackFull.ttf";
++    return "/system/fonts/Roboto-Regular.ttf";
++#endif
      const char *family = "Liberation Sans", *style = bold && italic ? "Bold Italic" : bold ? "Bold" : italic ? "Italic" : "Regular";
      if (!strncasecmp(face, "Times", 5) || !strcasecmp(face, "MS Serif") || !strcasecmp(face, "Georgia")) family = "Liberation Serif";
      else if (!strncasecmp(face, "Courier", 7) || !strcasecmp(face, "Fixedsys") || !strcasecmp(face, "Terminal")) family = "Liberation Mono";
@@ -54,7 +67,7 @@ index db87df8..80ae8c3 100644
      char cmd[256];
      snprintf(cmd, sizeof cmd, "fc-match -f '%%{file}' '%s:style=%s' 2>/dev/null", family, style);
      FILE *p = popen(cmd, "r");
-@@ -270,6 +283,109 @@ static TTF_Font *ttf_of(font_t *f) {
+@@ -270,6 +293,109 @@ static TTF_Font *ttf_of(font_t *f) {
      return f->ttf;
  }
  
@@ -164,7 +177,7 @@ index db87df8..80ae8c3 100644
  static void g_CreateFontA(void) {                        /* (h, w, esc, orient, weight, italic, underline, strike, charset, out, clip, quality, pitch, face) */
      for (int i = 0; i < MAX_FONTS; i++)
          if (!g_font[i].used) {
-@@ -279,6 +395,7 @@ static void g_CreateFontA(void) {                        /* (h, w, esc, orient,
+@@ -279,6 +405,7 @@ static void g_CreateFontA(void) {                        /* (h, w, esc, orient,
              f->width = (int)A32(1);                       /* as LOGFONT's lfWidth (#160) */
              f->underline = A32(6) != 0;
              snprintf(f->face, sizeof f->face, "%s", ASTR(13) ? ASTR(13) : "Arial");
@@ -172,7 +185,7 @@ index db87df8..80ae8c3 100644
              RET(FONT_BASE + (uint32_t)i, 14);
          }
      RET(SYSTEM_FONT, 14);
-@@ -295,6 +412,7 @@ static void g_CreateFontIndirectA(void) {                /* LOGFONTA: height, wi
+@@ -295,6 +422,7 @@ static void g_CreateFontIndirectA(void) {                /* LOGFONTA: height, wi
              snprintf(f->face, sizeof f->face, "%s", (const char *)hle_ptr(lf + 28));
              if (win32hle_trace) fprintf(stderr, "[gdi] CreateFontIndirectA(\"%s\", height %d, width %d, weight %d, italic %d, underline %d, quality %d)\n",
                                          f->face, f->height, (int)MEM32(lf + 4), f->weight, f->italic, MEM8(lf + 21), f->quality);
@@ -180,7 +193,7 @@ index db87df8..80ae8c3 100644
              RET(FONT_BASE + (uint32_t)i, 1);
          }
      RET(SYSTEM_FONT, 1);
-@@ -310,7 +428,7 @@ typedef struct {
+@@ -310,7 +438,7 @@ typedef struct {
      int used, type;
      uint32_t color; int style, width;
      uint8_t *px; int w, h, pitch, bpp, owns;             /* bitmap */
@@ -189,7 +202,7 @@ index db87df8..80ae8c3 100644
      int is555;                                           /* a 16bpp DIB in 5-5-5 (BI_RGB) */
  } gobj_t;
  #define MAX_GOBJ 8192
-@@ -441,7 +559,9 @@ static void g_SelectObject(void) {                       /* (hdc, obj) -> the pr
+@@ -441,7 +569,9 @@ static void g_SelectObject(void) {                       /* (hdc, obj) -> the pr
      dc_t *d = DC(A32(0));
      uint32_t o = A32(1), old;
      if (o >= FONT_BASE && o <= SYSTEM_FONT) {
@@ -199,7 +212,26 @@ index db87df8..80ae8c3 100644
          old = d->font, d->font = o; RET(old, 2);
      }
      gobj_t *g = GOBJ(o);
-@@ -877,6 +997,100 @@ static void g_StretchBlt(void) { dc_t *d = DC(A32(0)), *s = DC(A32(5)); blt(d,(i
+@@ -761,6 +891,18 @@ static void g_TextOutA(void) {                           /* (hdc, x, y, text, n)
+     char buf[1024];
+     if (n >= (int)sizeof buf) n = sizeof buf - 1;
+     memcpy(buf, APTR(3), (size_t)n), buf[n] = 0;
++    static int text_trace = -1;
++    if (text_trace < 0) text_trace = getenv("HLE_TEXT_TRACE") != NULL;
++    if (text_trace) {
++        fprintf(stderr, "[textout] n=%d face=\"%s\" height=%d hex=", n, f->face, f->height);
++        for (int k = 0; k < n; k++) fprintf(stderr, "%02x", (unsigned char)buf[k]);
++        fprintf(stderr, " text=");
++        for (int k = 0; k < n; k++) {
++            unsigned char c = (unsigned char)buf[k];
++            fputc(c >= 32 && c < 127 ? c : '.', stderr);
++        }
++        fputc('\n', stderr);
++    }
+     int iw, ih;
+     uint8_t *ink = text_ink(f, t, buf, n, &iw, &ih);
+     if (!ink) RET(1, 5);
+@@ -877,6 +1019,100 @@ static void g_StretchBlt(void) { dc_t *d = DC(A32(0)), *s = DC(A32(5)); blt(d,(i
  static void g_CreateCompatibleDC(void) { RET(new_dc(), 1); }   /* a memory DC; a bitmap is selected into it */
  static void g_DeleteDC(void) { hle_gdi_release_dc(A32(0)); RET(1, 1); }
  
@@ -300,6 +332,225 @@ index db87df8..80ae8c3 100644
  const win32hle_shim win32hle_gdidc[] = {
      { "GetSysColorBrush", g_GetSysColorBrush },
      { "GetObjectA", g_GetObjectA },
+diff --git a/runtime/win32hle/screen.c b/runtime/win32hle/screen.c
+index 7b22909..06eb57b 100644
+--- a/runtime/win32hle/screen.c
++++ b/runtime/win32hle/screen.c
+@@ -321,6 +321,55 @@ static void pace(void) {
+     last_call = now;
+     g_pace_k = k, g_pace_hz = hz;
+ }
++/* Android's SDL has no visible system mouse pointer.  Keep a game-space
++ * pointer state, follow the guest cursor when the screen is touched, and
++ * paint a small arrow after the picture. */
++static int g_virt_x = -1, g_virt_y = -1;
++static double g_virt_rx, g_virt_ry;
++static int g_virt_btn;
++static uint32_t g_virt_btn_up_at;
++
++static void virt_ensure(void) {
++    if (g_virt_x >= 0) return;
++    if (g_src_w > 0 && g_src_h > 0) g_virt_x = g_src_w / 2, g_virt_y = g_src_h / 2;
++    else g_virt_x = 320, g_virt_y = 240;
++}
++static void virt_clamp(void) {
++    if (g_src_w > 0 && g_virt_x >= g_src_w) g_virt_x = g_src_w - 1;
++    if (g_src_h > 0 && g_virt_y >= g_src_h) g_virt_y = g_src_h - 1;
++    if (g_virt_x < 0) g_virt_x = 0;
++    if (g_virt_y < 0) g_virt_y = 0;
++}
++#ifdef __ANDROID__
++static void virt_draw_cursor(void) {
++    if (!g_ren || g_dst.w <= 0 || g_dst.h <= 0 || g_src_w <= 0 || g_src_h <= 0) return;
++    virt_ensure();
++    virt_clamp();
++    float px = (float)g_dst.x + (float)g_virt_x * g_dst.w / g_src_w;
++    float py = (float)g_dst.y + (float)g_virt_y * g_dst.h / g_src_h;
++    float s = (float)g_dst.w / g_src_w;
++    if (s < 0.5f) s = 0.5f;
++    SDL_Color black = { 0, 0, 0, 255 }, white = { 255, 255, 255, 255 };
++    SDL_Vertex v[3];
++    memset(v, 0, sizeof v);
++    /* A slightly larger black arrow, then a drop shadow, then the white one. */
++    v[0].position.x = px - s;       v[0].position.y = py - s;
++    v[1].position.x = px - s;       v[1].position.y = py + 19 * s;
++    v[2].position.x = px + 13 * s;  v[2].position.y = py + 10 * s;
++    v[0].color = v[1].color = v[2].color = black;
++    SDL_RenderGeometry(g_ren, NULL, v, 3, NULL, 0);
++    v[0].position.x = px + 2 * s;   v[0].position.y = py + 2 * s;
++    v[1].position.x = px + 2 * s;   v[1].position.y = py + 20 * s;
++    v[2].position.x = px + 14 * s;  v[2].position.y = py + 11 * s;
++    SDL_RenderGeometry(g_ren, NULL, v, 3, NULL, 0);
++    v[0].position.x = px;           v[0].position.y = py;
++    v[1].position.x = px;           v[1].position.y = py + 18 * s;
++    v[2].position.x = px + 12 * s;  v[2].position.y = py + 9 * s;
++    v[0].color = v[1].color = v[2].color = white;
++    SDL_RenderGeometry(g_ren, NULL, v, 3, NULL, 0);
++}
++#endif
++
+ /* flip: the game flipped, and this frame is shown, paced (pace). */
+ static void present(int flip) {
+     const uint8_t *px;
+@@ -491,6 +540,9 @@ static void present(int flip) {
+         SDL_SetRenderDrawBlendMode(g_ren, SDL_BLENDMODE_NONE);
+     }
+     if (g_menu_depth) menu_draw();
++#ifdef __ANDROID__
++    virt_draw_cursor();
++#endif
+     if (flip) pace();
+     SDL_RenderPresent(g_ren);
+     if (flip) g_paced_back = SDL_GetPerformanceCounter();
+@@ -828,6 +880,89 @@ static SDL_Rect to_points(SDL_Rect r) {
+     return (SDL_Rect){ x0, y0, x1 - x0, y1 - y0 };
+ }
+ 
++/* Relative movement from the Android touch pad.  dx/dy are in screen points;
++ * convert through the picture rectangle so the tiny pad can cross the whole
++ * 640x480 game. */
++static void virt_move(int dx, int dy) {
++    virt_ensure();
++    if (g_src_w <= 0 || g_src_h <= 0) return;
++    SDL_Rect pd = to_points(g_dst);
++    if (pd.w <= 0 || pd.h <= 0) return;
++    const double speed = 1.0;
++    g_virt_rx += (double)dx * g_src_w / pd.w * speed;
++    g_virt_ry += (double)dy * g_src_h / pd.h * speed;
++    int sx = (int)g_virt_rx, sy = (int)g_virt_ry;
++    g_virt_rx -= sx; g_virt_ry -= sy;
++    int nx = g_virt_x + sx, ny = g_virt_y + sy;
++    if (nx < 0) nx = 0;
++    if (ny < 0) ny = 0;
++    if (nx >= g_src_w) nx = g_src_w - 1;
++    if (ny >= g_src_h) ny = g_src_h - 1;
++    if (nx == g_virt_x && ny == g_virt_y) return;
++    g_virt_x = nx; g_virt_y = ny;
++    hle_input_mouse(WM_MOUSEMOVE, nx, ny);
++}
++
++static void virt_click(int button) {
++    virt_ensure();
++    virt_clamp();
++    /* The game polls the mouse button at frame rate.  A down+up in the same
++     * turn is invisible to it (title menu only highlights, right-click does
++     * nothing), so hold the button for a few frames. */
++    if (g_virt_btn) {
++        uint32_t up = g_virt_btn == 3 ? WM_RBUTTONUP : g_virt_btn == 2 ? WM_MBUTTONUP : WM_LBUTTONUP;
++        hle_input_mouse(up, g_virt_x, g_virt_y);
++        g_virt_btn = 0;
++    }
++    uint32_t d, u;
++    if (button == 3) d = WM_RBUTTONDOWN, u = WM_RBUTTONUP;
++    else if (button == 2) d = WM_MBUTTONDOWN, u = WM_MBUTTONUP;
++    else d = WM_LBUTTONDOWN, u = WM_LBUTTONUP;
++    (void)u;
++    hle_input_mouse(WM_MOUSEMOVE, g_virt_x, g_virt_y);
++    hle_input_mouse(d, g_virt_x, g_virt_y);
++    g_virt_btn = button;
++    g_virt_btn_up_at = hle_ticks_ms() + 200;
++}
++
++static void virt_poll_buttons(void) {
++    if (!g_virt_btn) return;
++    if ((int32_t)(hle_ticks_ms() - g_virt_btn_up_at) < 0) return;
++    uint32_t up = g_virt_btn == 3 ? WM_RBUTTONUP : g_virt_btn == 2 ? WM_MBUTTONUP : WM_LBUTTONUP;
++    hle_input_mouse(up, g_virt_x, g_virt_y);
++    g_virt_btn = 0;
++}
++
++static void virt_center(void) {
++    if (g_src_w <= 0 || g_src_h <= 0) return;
++    g_virt_x = g_src_w / 2, g_virt_y = g_src_h / 2;
++    g_virt_rx = g_virt_ry = 0;
++    hle_input_mouse(WM_MOUSEMOVE, g_virt_x, g_virt_y);
++}
++
++static void virt_sync(void) {
++    int x, y;
++    hle_input_position(&x, &y);
++    g_virt_x = x, g_virt_y = y;
++    g_virt_rx = g_virt_ry = 0;
++    virt_clamp();
++}
++
++#ifdef WA1_VIRT_TEST
++/* Linux-only test hook: F8=relative move, F9=right click, F10=left click.
++ * It queues the same SDL_USEREVENT the Android JNI uses. */
++static void virt_test_push(int code, intptr_t a, intptr_t b) {
++    SDL_Event e;
++    memset(&e, 0, sizeof e);
++    e.type = SDL_USEREVENT;
++    e.user.code = code;
++    e.user.data1 = (void *)a;
++    e.user.data2 = (void *)b;
++    SDL_PushEvent(&e);
++    fprintf(stderr, "[virt-test] queued code=%d a=%d b=%d\n", code, (int)a, (int)b);
++}
++#endif
++
+ /* The mouse is held inside the picture while the window has focus, as a
+  * full-screen DirectDraw game's is held on the screen on Windows. The game
+  * draws its own cursor, from its messages or DirectInput, and those stop at
+@@ -1004,6 +1139,8 @@ void hle_screen_pump(void) {
+     web_menu_poll();
+ #endif
+     SDL_Event e;
++    int had_mouse = 0;
++    virt_poll_buttons();
+     if (g_win) update_cursor();
+     while (g_win && SDL_PollEvent(&e)) {
+ #ifdef __EMSCRIPTEN__
+@@ -1021,6 +1158,13 @@ void hle_screen_pump(void) {
+             break;
+         }
+         case SDL_KEYDOWN: case SDL_KEYUP: {
++#ifdef WA1_VIRT_TEST
++            if (e.type == SDL_KEYDOWN && !e.key.repeat) {
++                if (e.key.keysym.sym == SDLK_F8) { virt_test_push(HLE_VIRT_MOVE, 0, 20); break; }
++                if (e.key.keysym.sym == SDLK_F9) { virt_test_push(HLE_VIRT_CLICK, 3, 0); break; }
++                if (e.key.keysym.sym == SDLK_F10) { virt_test_push(HLE_VIRT_CLICK, 1, 0); break; }
++            }
++#endif
+             SDL_Scancode sc = e.key.keysym.scancode;
+             /* a key the host keeps for itself (a mod switch): the game never sees it */
+             if (hle_screen_key_hook && hle_screen_key_hook((int)sc, e.type == SDL_KEYDOWN)) break;
+@@ -1049,6 +1193,7 @@ void hle_screen_pump(void) {
+             break;
+         }
+         case SDL_MOUSEMOTION: {
++            had_mouse = 1;
+             if (g_rel) {                                 /* movement alone, in game pixels as the picture shows them */
+                 SDL_Rect pd = to_points(g_dst);
+                 int w = g_src_w, h = g_src_h, bpp;
+@@ -1066,6 +1211,7 @@ void hle_screen_pump(void) {
+             break;
+         }
+         case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP: {
++            had_mouse = 1;
+             if (g_released && g_confine && e.type == SDL_MOUSEBUTTONDOWN) {   /* the click that takes the mouse back */
+                 g_released = 0, g_regrab_up = 1;
+                 break;
+@@ -1091,9 +1237,19 @@ void hle_screen_pump(void) {
+                 g_reconfine_at = (SDL_GetTicks() + 300) | 1;
+             if (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_EXPOSED) g_shown_seq = ~0u;
+             break;
++        case SDL_USEREVENT:
++            if (e.user.code == HLE_VIRT_MOVE)
++                virt_move((int)(intptr_t)e.user.data1, (int)(intptr_t)e.user.data2);
++            else if (e.user.code == HLE_VIRT_CLICK)
++                virt_click((int)(intptr_t)e.user.data1);
++            else if (e.user.code == HLE_VIRT_CENTER)
++                virt_center();
++            break;
+         default: break;
+         }
+     }
++    if (had_mouse) virt_sync();
++    virt_poll_buttons();
+     if (hle_screen_poll_hook) hle_screen_poll_hook();
+     if (!held()) present(0);
+     confine_update();
 diff --git a/runtime/win32hle/user32.c b/runtime/win32hle/user32.c
 index bb51133..f5614d1 100644
 --- a/runtime/win32hle/user32.c
@@ -349,6 +600,21 @@ index bb51133..f5614d1 100644
      int alt = (g_keys[VK_MENU] & 0x80) != 0;
      /* The keys Windows marks extended (bit 24): without it a game reading
       * the scan code takes Delete for the keypad's ".", the arrows for its
+diff --git a/runtime/win32hle/win32hle.h b/runtime/win32hle/win32hle.h
+index f519591..ad27ee9 100644
+--- a/runtime/win32hle/win32hle.h
++++ b/runtime/win32hle/win32hle.h
+@@ -181,6 +181,10 @@ void     hle_input_key(int down, uint32_t vk, uint32_t scan);
+ void     hle_input_cursor(int screen_x, int screen_y);                    /* GetCursorPos, without a message */
+ void     hle_input_key_state(uint32_t vk, int down);                      /* GetKeyState, without a message */
+ void     hle_input_position(int *screen_x, int *screen_y);                /* where the cursor is */
++/* Android overlay virtual mouse: commands carried by SDL_USEREVENT. */
++#define HLE_VIRT_MOVE   0x57410001
++#define HLE_VIRT_CLICK  0x57410002
++#define HLE_VIRT_CENTER 0x57410003
+ void     hle_input_motion(int dx, int dy);                                /* a relative mouse moved: the cursor stops at the screen's edge, the count does not */
+ void     hle_input_wheel(int delta);                                      /* the wheel turned: WHEEL_DELTA (120) a notch, away from the user positive */
+ int      hle_input_wheel_total(void);                                     /* the wheel's turning so far (DirectInput's z axis) */
 diff --git a/runtime/win32hle/winmm.c b/runtime/win32hle/winmm.c
 index 817c448..0d657b4 100644
 --- a/runtime/win32hle/winmm.c
