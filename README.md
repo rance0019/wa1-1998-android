@@ -10,13 +10,14 @@
 - 背景音乐检测与循环已修复。关键问题是 `MCI_STATUS_MODE` 的停止值写错，游戏一直在轮询该状态；修正后游戏会在曲目结束后自动重播 BGM。
 - 浏览器试玩页已可用：noVNC 画面 + 实时 MP3 音频流 + 虚拟触摸板/光标 + 右键菜单按钮。
 - 试玩页快进开关的旧实现会长期改写游戏内部临时标志，导致崩溃；已改为只切换游戏自己的快进标志，并从 12:41 存档重玩到此前崩溃点未再复现。
-- **Android 无资源 APK v0.5 已发布并验证**：v0.5（versionCode 5，`com.dsh.wa1`，约 19 MB，arm64-v8a）。APK 不含任何游戏资源；首次启动是导入界面，用系统文件夹选择器选择用户自备的原版游戏目录（24 个文件，约 600 MB），复制到应用私有目录后开始游戏；已从 v0.4（带资源）升级的安装会直接识别已有目录。用户已确认清数据后重新导入正常。右键等游戏内输入已在 v0.4 验证。源码、构建和导入流程见 [docs/ANDROID.md](docs/ANDROID.md)。APK 不在仓库内，从 Releases 下载。
+- **Android 无资源 APK v0.6 已发布**：v0.6（versionCode 6，`com.dsh.wa1`，约 19 MB，arm64-v8a）。这一版只换启动图标：把默认 SDL 图标换成蓝底白色雪花（Material Design Icons），并加入 Android 8+ 自适应图标。没有改游戏代码、导入目录或存档格式。APK 不含游戏资源；首次启动是导入界面，用系统文件夹选择器选择用户自备的原版游戏目录（24 个文件，约 600 MB），复制到应用私有目录后开始游戏；已从 v0.4（带资源）升级的安装会直接识别已有目录。用户已确认清数据后重新导入正常。右键等游戏内输入已在 v0.4 验证。源码、构建和导入流程见 [docs/ANDROID.md](docs/ANDROID.md)。APK 不在仓库内，从 Releases 下载。
 - 带资源的 v0.4（615 MB）仅保留本地备份，不公开；它的源码已由 v0.5 取代。
 - **尚未完全定位的问题**：Linux 端 14:29 在快进关闭时仍出现过一次 `WM_PAINT` 文本/文件加载路径的 SIGSEGV，同局此前出现过 6 个 ASCII `C` 的提示文本；重读存档3正常，14:31 重启后的 host 到本次更新时未再复现。它不能完全归因于快进残留状态。Android 使用同一 host，也可能遇到。
 
 ## 下载
 
-- [v0.5 无资源 APK](https://github.com/rance0019/wa1-1998-android/releases/tag/v0.5)：约 19 MB，arm64-v8a，不含游戏资源。
+- [v0.6 无资源 APK](https://github.com/rance0019/wa1-1998-android/releases/tag/v0.6)：约 19 MB，arm64-v8a，不含游戏资源。
+- [v0.5 无资源 APK](https://github.com/rance0019/wa1-1998-android/releases/tag/v0.5)：旧版，仅保留历史下载。
 - 需要自备合法持有的原版游戏文件；安装和导入步骤见 [docs/ANDROID.md](docs/ANDROID.md)。
 
 ## 仓库内容

@@ -58,6 +58,14 @@ The Gradle wrapper and Android SDK/NDK are not committed. They are copied or
 installed locally from the user's toolchain and remain under their respective
 licenses.
 
+## Launcher icon
+
+The v0.6 launcher icon uses the **snowflake** pictogram from Material Design
+Icons / Pictogrammers
+(<https://icon-sets.iconify.design/mdi/snowflake/>), rendered white on the
+suite's blue background. Material Design Icons is distributed under the
+Apache License 2.0. The license text is in `scripts/MDI-LICENSE.txt`.
+
 ## Game rights
 
 White Album 1 and its characters, artwork, audio and other game content are the

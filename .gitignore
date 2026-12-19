@@ -51,3 +51,12 @@ android/build/
 android/.cxx/
 android/app/build/
 android/app/.cxx/
+
+# The launcher icon is custom (snowflake), not SDL's default template icon.
+!android/app/src/main/res/mipmap-*/
+!android/app/src/main/res/mipmap-*/ic_launcher.png
+!android/app/src/main/res/mipmap-anydpi-v26/
+!android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+!android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+!android/app/src/main/res/drawable-nodpi/
+!android/app/src/main/res/drawable-nodpi/ic_launcher_foreground.png
